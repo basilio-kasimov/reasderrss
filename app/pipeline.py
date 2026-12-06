@@ -207,6 +207,16 @@ def published(entry: Any) -> datetime | None:
     return datetime.fromtimestamp(calendar.timegm(parsed), tz=timezone.utc)
 
 
+def entry_link(entry: Any) -> str:
+    # Ссылка на саму статью — первая rel=alternate. entry.link у feedparser —
+    # последняя из них, а РБК кладёт в запись блок rbc_news:related_links
+    # со своими <link url=...>: тогда entry.link ведёт на старую связанную статью.
+    for link in entry.get('links', []):
+        if link.get('rel') == 'alternate' and link.get('href'):
+            return link['href'].strip()
+    return entry.get('link', '').strip()
+
+
 def fetch(source: str, url: str) -> Any | None:
     try:
         request = Request(url, headers=HEADERS, method='GET')
@@ -240,7 +250,7 @@ def collect_articles(conn: Any, feeds: dict[str, str], cutoff: datetime) -> None
                 continue
             title = clean(entry.get('title', 'Без заголовка')) or 'Без заголовка'
             summary = clean(entry.get('summary', ''))
-            link = entry.get('link', '').strip()
+            link = entry_link(entry)
             words = sports(title, summary)
             cursor = conn.execute(
                 '''INSERT INTO articles

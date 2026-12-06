@@ -283,3 +283,38 @@ def test_main_respects_min_sources_setting(conn, run_pipeline):
     last = run()
     assert calls == []                               # 4 источника < 5
     assert last['status'] == 'success'
+
+
+# ---------- Сбор RSS: ссылка на статью ----------
+
+RBC_ITEM = '''<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:rbc_news="https://www.rbc.ru"><channel><title>РБК</title>
+<item>
+  <title>Свежая новость</title>
+  <link>https://www.rbc.ru/politics/06/12/2026/new</link>
+  <guid>rssexport.rbc.ru:politics:new</guid>
+  <pubDate>{date}</pubDate>
+  <description>Текст</description>
+  <rbc_news:related_links>
+    <link url="https://www.rbc.ru/politics/01/02/2025/old1"><rbc_news:title>Старая 1</rbc_news:title></link>
+    <link url="https://www.rbc.ru/politics/03/04/2025/old2"><rbc_news:title>Старая 2</rbc_news:title></link>
+  </rbc_news:related_links>
+</item>
+</channel></rss>'''
+
+
+def test_collect_takes_own_link_not_related(conn, monkeypatch):
+    """РБК: <link url=...> из related_links не подменяют ссылку на статью."""
+    import feedparser
+    from email.utils import format_datetime
+
+    xml = RBC_ITEM.format(date=format_datetime(ago(hours=1)))
+    monkeypatch.setattr(pipeline, 'fetch', lambda source, url: feedparser.parse(xml.encode()))
+    pipeline.collect_articles(conn, {'РБК': 'http://feed'}, ago(hours=36))
+    row = conn.execute("SELECT link FROM articles WHERE source = 'РБК'").fetchone()
+    assert row['link'] == 'https://www.rbc.ru/politics/06/12/2026/new'
+
+
+def test_entry_link_falls_back_to_link():
+    assert pipeline.entry_link({'link': ' https://x/a '}) == 'https://x/a'
+    assert pipeline.entry_link({}) == ''
